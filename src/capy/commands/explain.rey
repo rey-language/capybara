@@ -1,0 +1,72 @@
+import std::cli;
+import std::fs;
+import capy::output;
+import capy::project;
+import capy::types::{Context};
+import capy::util;
+
+func printLabeled(text: string): void {
+    var lines = text.split("\n");
+    for line in lines {
+        if util.startsWith(line, "established: ") || util.startsWith(line, "estimate: ")
+            || util.startsWith(line, "observation: ") || util.startsWith(line, "unavailable: ") {
+            output.plain(line);
+        }
+    }
+}
+
+func measured(text: string): string {
+    var millis = "";
+    var samples = "";
+    var lines = text.split("\n");
+    for line in lines {
+        if util.startsWith(line, "measured-ms ") { millis = line.slice(12, line.len()); }
+        if util.startsWith(line, "measured-samples ") { samples = line.slice(17, line.len()); }
+    }
+    if millis == "" || samples == "" { return "observation: not measured"; }
+    var count = samples.toInt();
+    if count < 9 || millis.toInt() < 0 { return "observation: not measured"; }
+    return "observation: " + millis + " ms across " + samples + " recorded samples; this is not a performance target";
+}
+
+pub func execute(ctx: Context, args: Vec<string>): int {
+    var parsed = cli.parseArgs(args);
+    var record = cli.getOption(parsed, "record", "");
+    if record == "" {
+        var root = project.findRoot(ctx.cwd);
+        if root == "" { root = ctx.cwd; }
+        var buildDir = project.buildDir(root);
+        if util.isDir(buildDir) {
+            var names = util.list(buildDir);
+            for name in names {
+                if name.len() >= 17 && name.slice(name.len() - 17, name.len()) == ".capy-incremental" {
+                    record = util.join(buildDir, name);
+                }
+            }
+        }
+    } else {
+        record = util.absolute(record, ctx.cwd);
+    }
+    output.plain("established: capy explain reports records only; it does not time the compiler");
+    output.plain("estimate: allocation placement, promotion, and retained regions are unavailable unless a compiler record says they are established");
+    if record == "" || !util.isFile(record) {
+        output.plain("unavailable: incremental record");
+        output.plain("observation: not measured");
+        return 0;
+    }
+    var text = fs.read(record);
+    if !util.startsWith(text, "capy-incremental 1\n") {
+        output.plain("established: incremental record is corrupt and is not a build result");
+        output.plain("observation: not measured");
+        return 1;
+    }
+    printLabeled("established: incremental record " + record);
+    var report = util.join(util.dirname(record), "rey-cache-report.txt");
+    if util.isFile(report) {
+        printLabeled(fs.read(report));
+    } else {
+        output.plain("unavailable: compiler cache report");
+    }
+    output.plain(measured(text));
+    return 0;
+}

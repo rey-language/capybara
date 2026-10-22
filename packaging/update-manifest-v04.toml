@@ -1,0 +1,28 @@
+# Blocked v0.4 update-manifest shape. This file is not served as latest.toml.
+# Every platform stays blocked until the Rey release-readiness gate accepts
+# build, run, bootstrap, and package evidence for that platform. URLs are empty
+# on purpose. Do not copy these rows into a published manifest.
+
+version = "0.4.0"
+package_contract = "rey-package-1"
+status = "blocked"
+
+darwin-arm64 = ""
+darwin-arm64-sha256 = ""
+darwin-arm64-status = "blocked"
+
+darwin-x86_64 = ""
+darwin-x86_64-sha256 = ""
+darwin-x86_64-status = "blocked"
+
+linux-aarch64 = ""
+linux-aarch64-sha256 = ""
+linux-aarch64-status = "blocked"
+
+linux-x86_64 = ""
+linux-x86_64-sha256 = ""
+linux-x86_64-status = "blocked"
+
+windows-x86_64 = ""
+windows-x86_64-sha256 = ""
+windows-x86_64-status = "blocked"

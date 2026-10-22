@@ -16,6 +16,7 @@ import capy::commands::doctor;
 import capy::commands::install;
 import capy::commands::update;
 import capy::commands::self_update;
+import capy::commands::explain;
 
 pub func makeContext(argv: Vec<string>): Context {
     var ctx = emptyContext();
@@ -52,6 +53,7 @@ pub func makeContext(argv: Vec<string>): Context {
     ctx.tcRuntime = tc.runtime;
     ctx.tcStd = tc.std;
     ctx.tcVersion = tc.version;
+    ctx.tcContract = tc.contract;
     ctx.tcError = tc.error;
     installer.ensureStdLink(ctx);
     installer.ensureBinLinks(ctx);
@@ -68,6 +70,7 @@ pub func usage(): string {
         "  test       Build and run project tests\n" +
         "  clean      Remove build artifacts\n" +
         "  doctor     Inspect the Capy and Rey installation\n" +
+        "  explain    Show established, estimated, and measured build facts\n" +
         "  install    Install a package dependency\n" +
         "  update     Update packages or Capy\n" +
         "  help       Show this help\n" +
@@ -146,6 +149,7 @@ pub func execute(argv: Vec<string>): int {
     if command == "test" { return test.execute(ctx, rest); }
     if command == "clean" { return clean.execute(ctx, rest); }
     if command == "doctor" { return doctor.execute(ctx, rest); }
+    if command == "explain" { return explain.execute(ctx, rest); }
     if command == "install" { return install.execute(ctx, rest); }
     if command == "update" { return update.execute(ctx, rest); }
     output.error("Unknown command: " + command);

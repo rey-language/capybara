@@ -11,6 +11,7 @@ pub struct Toolchain {
     pub runtime: string,
     pub std: string,
     pub version: string,
+    pub contract: string,
     pub error: string,
 }
 
@@ -38,6 +39,7 @@ pub struct Context {
     pub tcRuntime: string,
     pub tcStd: string,
     pub tcVersion: string,
+    pub tcContract: string,
     pub tcError: string,
 }
 
@@ -70,6 +72,7 @@ pub func emptyToolchain(): Toolchain {
         runtime: "",
         std: "",
         version: "",
+        contract: "",
         error: "",
     };
 }
@@ -88,6 +91,7 @@ pub func emptyContext(): Context {
         tcRuntime: "",
         tcStd: "",
         tcVersion: "",
+        tcContract: "",
         tcError: "",
     };
 }

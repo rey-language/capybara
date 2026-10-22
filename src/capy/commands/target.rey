@@ -85,6 +85,7 @@ pub func ctxToolchain(ctx: Context): Toolchain {
         runtime: ctx.tcRuntime,
         std: ctx.tcStd,
         version: ctx.tcVersion,
+        contract: ctx.tcContract,
         error: ctx.tcError,
     };
 }

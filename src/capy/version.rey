@@ -8,6 +8,14 @@ pub func reyVersion(): string {
     return "0.3.1";
 }
 
+pub func packageContract(): string {
+    return "rey-package-1";
+}
+
+pub func reyPackageVersion(): string {
+    return "0.4.0";
+}
+
 pub func registryUrl(): string {
     return env.getOr("CAPY_REGISTRY_URL", "https://github.com/rey-language/packages.git");
 }

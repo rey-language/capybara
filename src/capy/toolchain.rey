@@ -19,6 +19,19 @@ func versionFor(reyPath: string): string {
     return line;
 }
 
+func packageContractAt(root: string): string {
+    var path = util.join(root, "package.toml");
+    if !util.isFile(path) { return ""; }
+    var text = util.read(path);
+    if util.contains(text, "contract = \"rey-package-1\"") { return "rey-package-1"; }
+    return "";
+}
+
+func runtimeSourcePresent(runtimePath: string): bool {
+    if util.isFile(util.join(runtimePath, "main.rey")) { return true; }
+    return util.isFile(util.join(util.join(runtimePath, "runtime-rey"), "main.rey"));
+}
+
 func fromRoot(rootPath: string, stdPath: string, ctx: Context): Toolchain {
     var root = util.absolute(rootPath, ctx.cwd);
     var reyPath = util.join(root, "bin/rey");
@@ -27,9 +40,15 @@ func fromRoot(rootPath: string, stdPath: string, ctx: Context): Toolchain {
     if std == "" {
         std = util.join(root, "std/src");
     }
-    if !util.isFile(reyPath) || !util.isFile(util.join(runtimePath, "librey_rt.a")) || !util.isDir(std) {
+    var contract = packageContractAt(root);
+    if contract == "rey-package-1" {
+        if !util.isFile(reyPath) || !runtimeSourcePresent(runtimePath) || !util.isDir(std) {
+            return emptyToolchain();
+        }
+    } else if !util.isFile(reyPath) || !util.isFile(util.join(runtimePath, "librey_rt.a")) || !util.isDir(std) {
         return emptyToolchain();
     }
+    if contract == "" { contract = "legacy-0.3"; }
     var tc = Toolchain {
         found: true,
         root: root,
@@ -37,6 +56,7 @@ func fromRoot(rootPath: string, stdPath: string, ctx: Context): Toolchain {
         runtime: util.absolute(runtimePath, ctx.cwd),
         std: util.absolute(std, ctx.cwd),
         version: "",
+        contract: contract,
         error: "",
     };
     setEnvFor(tc, ctx);
@@ -108,7 +128,7 @@ pub func resolve(ctx: Context): Toolchain {
         }
     }
     var missing = emptyToolchain();
-    missing.error = "No usable Rey toolchain was found. Install the bundled toolchain or set CAPY_TOOLCHAIN to a directory containing bin/rey, bin/runtime/librey_rt.a, and std/src.";
+    missing.error = "No usable Rey toolchain was found. A legacy toolchain needs bin/rey, bin/runtime/librey_rt.a, and std/src. A rey-package-1 toolchain needs bin/rey, package.toml, std/src, and bin/runtime runtime sources.";
     return missing;
 }
 

@@ -159,3 +159,20 @@ root installer in a checkout or fetches it from `main`.
 The beta packaging contract does not define macOS code signing or notarization.
 Do not treat a SHA-256 checksum as a notarization or Gatekeeper approval; the
 release process must document a notarization step separately if one is added.
+
+## v0.4 package contract
+
+`rey-package-1` is a toolchain layout, not a published Capy release. The
+published pin remains Capy `0.1.1` with Rey `0.3.1` and `librey_rt.a`. A
+directory that contains `package.toml` with `contract = "rey-package-1"`,
+`bin/rey`, `std/src`, and runtime sources at `bin/runtime/main.rey` or
+`bin/runtime/runtime-rey/main.rey` is accepted by toolchain validation. Clang
+is not required for that contract. Legacy archives still require
+`librey_rt.a` and the installer still installs clang unless
+`CAPY_PACKAGE_CONTRACT=rey-package-1` or the update manifest sets
+`package_contract = "rey-package-1"`.
+
+Windows is not an npm or Homebrew target. `packaging/update-manifest-v04.toml`
+lists all five Rey platforms as blocked until `scripts/v04-release-readiness.py`
+in the Rey repository accepts their evidence. The live `latest.toml` generator
+still publishes the existing four host archives and does not advertise Windows.

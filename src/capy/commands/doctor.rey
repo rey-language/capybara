@@ -79,22 +79,36 @@ pub func execute(ctx: Context, args: Vec<string>): int {
 
     var toolchainOk = ctx.tcFound && util.isDir(ctx.tcRoot) && util.isFile(ctx.tcRey);
     report("Toolchain root", toolchainOk, ctx.tcRoot);
+    var contract = ctx.tcContract;
+    if contract == "" { contract = "legacy-0.3"; }
+    report("Package contract", contract == "rey-package-1" || contract == "legacy-0.3", contract);
     var actualReyVersion = ctx.tcVersion;
     if ctx.tcFound {
         actualReyVersion = toolchain.actualVersion(ctx.tcRey);
     }
-    var reyOk = toolchainOk && actualReyVersion == version.reyVersion();
+    var expectedRey = version.reyVersion();
+    if contract == "rey-package-1" { expectedRey = version.reyPackageVersion(); }
+    var reyOk = toolchainOk && actualReyVersion == expectedRey;
     var reyDetail = actualReyVersion;
-    if actualReyVersion != version.reyVersion() {
-        reyDetail = reyDetail + " (expected " + version.reyVersion() + ")";
+    if actualReyVersion != expectedRey {
+        reyDetail = reyDetail + " (expected " + expectedRey + ")";
     }
     report("Rey version", reyOk, reyDetail);
 
     var stdOk = util.isDir(ctx.tcStd);
     report("Standard library", stdOk, ctx.tcStd);
     var runtimeLib = util.join(ctx.tcRuntime, "librey_rt.a");
+    var runtimeSource = util.isFile(util.join(ctx.tcRuntime, "main.rey")) || util.isFile(util.join(util.join(ctx.tcRuntime, "runtime-rey"), "main.rey"));
     var runtimeOk = util.isFile(runtimeLib);
-    report("Runtime library", runtimeOk, runtimeLib);
+    var runtimeDetail = runtimeLib;
+    if contract == "rey-package-1" {
+        runtimeOk = runtimeSource;
+        runtimeDetail = ctx.tcRuntime;
+        output.plain("Clang: not required by rey-package-1");
+    } else {
+        output.plain("Clang: required by the legacy C runtime archive");
+    }
+    report("Runtime library", runtimeOk, runtimeDetail);
 
     var writable = util.runShell("test -w " + util.shellQuote(ctx.capyHome));
     report("~/.capy writable", writable.code == 0, ctx.capyHome);

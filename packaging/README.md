@@ -53,3 +53,7 @@ GitHub release, and publishes the npm packages when NPM_TOKEN is configured.
 Copying the formula into the tap remains a manual step until tap automation is
 connected. Set NPM_TOKEN as a repository secret to enable npm publication.
 HOMEBREW_TAP_TOKEN alone does not publish the formula into the tap.
+
+`packaging/update-manifest-v04.toml` is the v0.4 manifest shape. It does not
+replace `latest.toml`. Windows has no npm package until a readiness gate says
+the platform passed; do not add it to `scripts/package-npm.sh`.

@@ -5,6 +5,7 @@ import capy::output;
 import capy::toolchain;
 import capy::project;
 import capy::commands::target::{Target, resolve, ctxToolchain};
+import capy::incremental;
 
 func normalizeOutputArgs(args: Vec<string>): Vec<string> {
     var result: Vec<string> = Vec.new();
@@ -97,9 +98,30 @@ pub func execute(ctx: Context, args: Vec<string>): int {
     }
     outputPath = util.absolute(outputPath, ctx.cwd);
     util.mkdirAll(util.dirname(outputPath));
+    var recordPath = outputPath + ".capy-incremental";
+    var flags = "";
+    var flagIndex = 0;
+    loop {
+        if flagIndex >= args.len() { break; }
+        if flagIndex > 0 { flags = flags + " "; }
+        flags = flags + args[flagIndex];
+        flagIndex = flagIndex + 1;
+    }
+    var decision = incremental.classify(resolved.root, resolved.entry, outputPath, recordPath, flags, tc.std);
+    if !cli.hasFlag(parsed, "no-incremental") && decision.kind == "noop" {
+        output.plain(incremental.explanation(decision));
+        output.plain("Built " + outputPath);
+        return 0;
+    }
+    if decision.kind == "one-function" {
+        output.plain(incremental.explanation(decision));
+    }
     var result = toolchain.build(tc, resolved.entry, outputPath);
     printResult(result);
     if result.code == 0 {
+        if !incremental.recordSuccess(resolved.root, resolved.entry, outputPath, recordPath, flags, tc.std) {
+            output.warn("incremental record was not saved; the next build will not treat this output as cached");
+        }
         output.plain("Built " + outputPath);
     }
     return result.code;

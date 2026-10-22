@@ -4,9 +4,9 @@ set -euo pipefail
 # Capybara installer
 #
 # Installs the latest Capy CLI together with its bundled Rey compiler, runtime,
-# and standard library. On macOS it bootstraps Xcode Command Line Tools
-# (clang) when needed; on Linux it installs clang and the basic build tools
-# through the system package manager when they are missing.
+# and standard library. Legacy toolchains still bootstrap clang. A
+# rey-package-1 archive does not need clang; it still needs the platform
+# loader (macOS dyld and libSystem, or the Linux kernel).
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/rey-language/capybara/main/install.sh | sh
@@ -210,18 +210,26 @@ ensure_linux_deps() {
     fi
 }
 
-info "Checking build tools"
-if [[ "$OS" == "Darwin" ]]; then
-    ensure_macos_clt
-else
-    ensure_linux_deps
+package_contract="${CAPY_PACKAGE_CONTRACT:-}"
+if [[ -z "$package_contract" && -n "${CAPY_UPDATE_MANIFEST:-}" && -f "${CAPY_UPDATE_MANIFEST}" ]]; then
+    package_contract="$(sed -n 's/^[[:space:]]*package_contract[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "${CAPY_UPDATE_MANIFEST}" | head -n 1)"
 fi
 
-if ! clang_works; then
-    if [[ "${CAPY_SKIP_DEPS:-0}" == "1" ]]; then
-        warn "clang is still missing; 'capy build' will fail until it is installed"
+info "Checking build tools"
+if [[ "$package_contract" == "rey-package-1" ]]; then
+    info "rey-package-1 does not require clang. Remaining requirements: a verified archive and the platform loader (macOS dyld and libSystem, or the Linux kernel)"
+else
+    if [[ "$OS" == "Darwin" ]]; then
+        ensure_macos_clt
     else
-        fail "clang is required to build Rey programs but is not available"
+        ensure_linux_deps
+    fi
+    if ! clang_works; then
+        if [[ "${CAPY_SKIP_DEPS:-0}" == "1" ]]; then
+            warn "clang is still missing; a legacy toolchain cannot compile until it is installed"
+        else
+            fail "clang is required by the legacy Rey toolchain but is not available"
+        fi
     fi
 fi
 
@@ -357,8 +365,21 @@ done
 [[ -n "$SOURCE_DIR" ]] || fail "archive does not contain a Capy release for $TARGET"
 [[ -f "$SOURCE_DIR/bin/capy" ]] || fail "archive is missing bin/capy"
 [[ -f "$SOURCE_DIR/libexec/toolchain/bin/rey" ]] || fail "archive is missing libexec/toolchain/bin/rey"
-[[ -f "$SOURCE_DIR/libexec/toolchain/bin/runtime/librey_rt.a" ]] || fail "archive is missing the Rey runtime library"
 [[ -d "$SOURCE_DIR/libexec/toolchain/std/src" ]] || fail "archive is missing the Rey standard library"
+archive_contract=""
+if [[ -f "$SOURCE_DIR/libexec/toolchain/package.toml" ]]; then
+    archive_contract="$(sed -n 's/^[[:space:]]*contract[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$SOURCE_DIR/libexec/toolchain/package.toml" | head -n 1)"
+fi
+if [[ "$archive_contract" == "rey-package-1" ]]; then
+    if [[ ! -f "$SOURCE_DIR/libexec/toolchain/bin/runtime/main.rey" && ! -f "$SOURCE_DIR/libexec/toolchain/bin/runtime/runtime-rey/main.rey" ]]; then
+        fail "rey-package-1 archive is missing runtime sources"
+    fi
+    info "Installed package contract rey-package-1; clang is not required for this toolchain"
+elif [[ -n "$package_contract" && "$package_contract" != "legacy-0.3" ]]; then
+    fail "CAPY_PACKAGE_CONTRACT=$package_contract does not match the archive contract ${archive_contract:-legacy-0.3}"
+else
+    [[ -f "$SOURCE_DIR/libexec/toolchain/bin/runtime/librey_rt.a" ]] || fail "archive is missing the Rey runtime library"
+fi
 
 ARCHIVE_BASENAME="$(basename "$SOURCE_DIR")"
 ARCHIVE_VERSION="${ARCHIVE_BASENAME#capy-v}"

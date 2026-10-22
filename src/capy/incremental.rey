@@ -1,0 +1,245 @@
+import std::fs;
+import capy::util;
+
+pub struct BuildClass {
+    pub kind: string,
+    pub functionName: string,
+    pub detail: string,
+    pub recordPath: string,
+}
+
+pub func emptyClass(recordPath: string): BuildClass {
+    return BuildClass { kind: "full", functionName: "", detail: "no incremental record", recordPath: recordPath };
+}
+
+func sha256Text(text: string, scratch: string): string {
+    util.mkdirAll(util.dirname(scratch));
+    util.write(scratch, text);
+    var args: Vec<string> = Vec.new();
+    args.push("-a");
+    args.push("256");
+    args.push(scratch);
+    var hashed = util.runArgs("shasum", args);
+    if hashed.code != 0 {
+        var fallback: Vec<string> = Vec.new();
+        fallback.push(scratch);
+        hashed = util.runArgs("sha256sum", fallback);
+    }
+    if hashed.code != 0 { return ""; }
+    var parts = hashed.stdout.trim().split(" ");
+    if parts.len() == 0 || parts[0].len() != 64 { return ""; }
+    return parts[0];
+}
+
+func pushFile(files: Vec<string>, path: string): void {
+    if !util.isFile(path) { return; }
+    var i = 0;
+    loop {
+        if i >= files.len() { break; }
+        if files[i] == path { return; }
+        i = i + 1;
+    }
+    files.push(path);
+}
+
+func collectFiles(root: string, entryPath: string, stdPath: string): Vec<string> {
+    var files: Vec<string> = Vec.new();
+    pushFile(files, entryPath);
+    if root != "" {
+        pushFile(files, util.join(root, "capy.toml"));
+        var listed = util.listRecursive(root);
+        for path in listed {
+            if (path.len() >= 4 && path.slice(path.len() - 4, path.len()) == ".rey") || util.basename(path) == "capy.toml" {
+                pushFile(files, path);
+            }
+        }
+    }
+    if stdPath != "" && util.isDir(stdPath) {
+        var stdFiles = util.listRecursive(stdPath);
+        for path in stdFiles {
+            if path.len() >= 4 && path.slice(path.len() - 4, path.len()) == ".rey" { pushFile(files, path); }
+        }
+    }
+    return files;
+}
+
+func sortFiles(files: Vec<string>): Vec<string> {
+    var pending: Vec<string> = Vec.new();
+    for path in files { pending.push(path); }
+    var sorted: Vec<string> = Vec.new();
+    loop {
+        if pending.len() == 0 { break; }
+        var best = 0;
+        var j = 1;
+        loop {
+            if j >= pending.len() { break; }
+            if pending[j] < pending[best] { best = j; }
+            j = j + 1;
+        }
+        sorted.push(pending[best]);
+        var next: Vec<string> = Vec.new();
+        var k = 0;
+        loop {
+            if k >= pending.len() { break; }
+            if k != best { next.push(pending[k]); }
+            k = k + 1;
+        }
+        pending = next;
+    }
+    return sorted;
+}
+
+func functionName(line: string): string {
+    var text = line.trim();
+    if util.startsWith(text, "pub func ") { text = text.slice(9, text.len()); }
+    else if util.startsWith(text, "func ") { text = text.slice(5, text.len()); }
+    else { return ""; }
+    var end = text.indexOf("(");
+    if end <= 0 { return ""; }
+    return text.slice(0, end).trim();
+}
+
+func functionDigests(entryPath: string, scratch: string): Vec<string> {
+    var result: Vec<string> = Vec.new();
+    if !util.isFile(entryPath) { return result; }
+    var lines = fs.read(entryPath).split("\n");
+    var name = "";
+    var body = "";
+    var i = 0;
+    loop {
+        if i >= lines.len() { break; }
+        var next = functionName(lines[i]);
+        if next != "" {
+            if name != "" {
+                var digest = sha256Text(body, scratch);
+                if digest != "" { result.push(digest + " " + name); }
+            }
+            name = next;
+            body = lines[i];
+        } else if name != "" {
+            body = body + "\n" + lines[i];
+        }
+        i = i + 1;
+    }
+    if name != "" {
+        var digest = sha256Text(body, scratch);
+        if digest != "" { result.push(digest + " " + name); }
+    }
+    return result;
+}
+
+func identity(files: Vec<string>, flags: string, scratch: string): string {
+    if files.len() > 20000 { return ""; }
+    var sorted = sortFiles(files);
+    var text = "flags " + flags + "\n";
+    for path in sorted {
+        if path.contains("\n") { return ""; }
+        var digest = sha256Text(util.read(path), scratch);
+        if digest == "" { return ""; }
+        text = text + "file " + digest + " " + path + "\n";
+    }
+    return text;
+}
+
+func oneFunction(previous: string, current: Vec<string>): string {
+    var oldNames: Vec<string> = Vec.new();
+    var oldDigests: Vec<string> = Vec.new();
+    var lines = previous.split("\n");
+    for line in lines {
+        if util.startsWith(line, "function ") {
+            var payload = line.slice(9, line.len());
+            var space = payload.indexOf(" ");
+            if space > 0 {
+                oldDigests.push(payload.slice(0, space));
+                oldNames.push(payload.slice(space + 1, payload.len()));
+            }
+        }
+    }
+    if oldNames.len() != current.len() { return ""; }
+    var changed = "";
+    var changes = 0;
+    var i = 0;
+    loop {
+        if i >= current.len() { break; }
+        var space = current[i].indexOf(" ");
+        if space <= 0 { return ""; }
+        var digest = current[i].slice(0, space);
+        var name = current[i].slice(space + 1, current[i].len());
+        if i >= oldNames.len() || oldNames[i] != name { return ""; }
+        if oldDigests[i] != digest {
+            changes = changes + 1;
+            changed = name;
+        }
+        i = i + 1;
+    }
+    if changes == 1 { return changed; }
+    return "";
+}
+
+pub func classify(root: string, entryPath: string, outputPath: string, recordPath: string, flags: string, stdPath: string): BuildClass {
+    var scratch = recordPath + ".hash";
+    var files = collectFiles(root, entryPath, stdPath);
+    var current = identity(files, flags, scratch);
+    var functions = functionDigests(entryPath, scratch);
+    if current == "" {
+        return BuildClass { kind: "full", functionName: "", detail: "input digest unavailable; compiler will run", recordPath: recordPath };
+    }
+    if !util.isFile(recordPath) || !util.isFile(outputPath) {
+        return BuildClass { kind: "full", functionName: "", detail: "no verified previous output", recordPath: recordPath };
+    }
+    var previous = util.read(recordPath);
+    if !util.startsWith(previous, "capy-incremental 1\n") {
+        return BuildClass { kind: "full", functionName: "", detail: "incremental record is corrupt and will not be reused", recordPath: recordPath };
+    }
+    var outputDigest = sha256Text(util.read(outputPath), scratch);
+    if outputDigest == "" || !util.contains(previous, "output-digest " + outputDigest + "\n") {
+        return BuildClass { kind: "full", functionName: "", detail: "recorded output digest does not match the file", recordPath: recordPath };
+    }
+    if !util.contains(previous, current) {
+        var edited = oneFunction(previous, functions);
+        if edited != "" {
+            return BuildClass { kind: "one-function", functionName: edited, detail: "one entry function text changed; compiler will run", recordPath: recordPath };
+        }
+        return BuildClass { kind: "full", functionName: "", detail: "inputs changed; compiler will run", recordPath: recordPath };
+    }
+    return BuildClass { kind: "noop", functionName: "", detail: "input identity and output digest match the previous successful record", recordPath: recordPath };
+}
+
+pub func explanation(decision: BuildClass): string {
+    var text = "established: " + decision.detail + "\n";
+    if decision.kind == "one-function" {
+        text = text + "estimate: only the text of " + decision.functionName + " changed in the entry file; effects, layouts, inlined bodies, and specializations are not known to Capy\n";
+    } else if decision.kind == "noop" {
+        text = text + "estimate: none\n";
+    } else {
+        text = text + "estimate: Capy does not decide which functions can be reused\n";
+    }
+    text = text + "observation: not measured\n";
+    text = text + "unavailable: compiler cache report\n";
+    return text;
+}
+
+pub func recordSuccess(root: string, entryPath: string, outputPath: string, recordPath: string, flags: string, stdPath: string): bool {
+    var scratch = recordPath + ".hash";
+    var files = collectFiles(root, entryPath, stdPath);
+    var current = identity(files, flags, scratch);
+    var outputDigest = sha256Text(util.read(outputPath), scratch);
+    if current == "" || outputDigest == "" { return false; }
+    var text = "capy-incremental 1\noutput " + outputPath + "\noutput-digest " + outputDigest + "\n" + current;
+    var functions = functionDigests(entryPath, scratch);
+    for line in functions { text = text + "function " + line + "\n"; }
+    var temp = recordPath + ".partial";
+    fs.write(temp, text);
+    if !fs.isFile(temp) || fs.read(temp) != text {
+        if fs.exists(temp) { fs.remove(temp); }
+        return false;
+    }
+    if fs.exists(recordPath) { fs.remove(recordPath); }
+    fs.move(temp, recordPath);
+    if !fs.isFile(recordPath) || fs.read(recordPath) != text {
+        if fs.exists(recordPath) { fs.remove(recordPath); }
+        return false;
+    }
+    if fs.exists(scratch) { fs.remove(scratch); }
+    return true;
+}
