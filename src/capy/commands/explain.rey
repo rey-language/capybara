@@ -63,7 +63,13 @@ pub func execute(ctx: Context, args: Vec<string>): int {
     printLabeled("established: incremental record " + record);
     var report = util.join(util.dirname(record), "rey-cache-report.txt");
     if util.isFile(report) {
-        printLabeled(fs.read(report));
+        var body = fs.read(report);
+        if util.startsWith(body, "rey-cache-report 1\n") {
+            printLabeled(body);
+        } else {
+            output.plain("established: compiler cache report is corrupt and was not accepted");
+            output.plain("unavailable: compiler cache report");
+        }
     } else {
         output.plain("unavailable: compiler cache report");
     }

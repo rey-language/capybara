@@ -1,4 +1,5 @@
 import std::cli;
+import std::env;
 import capy::types::{Context, ExecResult};
 import capy::util;
 import capy::output;
@@ -40,6 +41,16 @@ func normalizeOutputArgs(args: Vec<string>): Vec<string> {
         i = i + 1;
     }
     return result;
+}
+
+func printReport(report: string): void {
+    var lines = report.split("\n");
+    for line in lines {
+        if line != "" && (util.startsWith(line, "established: ") || util.startsWith(line, "estimate: ")
+            || util.startsWith(line, "observation: ") || util.startsWith(line, "unavailable: ")) {
+            output.plain(line);
+        }
+    }
 }
 
 func printResult(result: ExecResult): void {
@@ -107,20 +118,33 @@ pub func execute(ctx: Context, args: Vec<string>): int {
         flags = flags + args[flagIndex];
         flagIndex = flagIndex + 1;
     }
-    var decision = incremental.classify(resolved.root, resolved.entry, outputPath, recordPath, flags, tc.std);
+    var decision = incremental.classify(resolved.root, resolved.entry, outputPath, recordPath, flags, tc.std, tc.rey);
+    if cli.hasFlag(parsed, "no-incremental") {
+        decision = incremental.forcedRebuild(recordPath);
+    }
+    var reportPath = util.join(util.dirname(outputPath), "rey-cache-report.txt");
+    var cacheDir = outputPath + ".rey-cache";
+    env.set("REY_CACHE_DIR", cacheDir);
+    env.set("REY_CACHE_REPORT", reportPath);
+    util.mkdirAll(cacheDir);
+    var report = incremental.cacheReport(decision, resolved.root, resolved.entry, recordPath, tc.rey);
     if !cli.hasFlag(parsed, "no-incremental") && decision.kind == "noop" {
-        output.plain(incremental.explanation(decision));
+        if !incremental.writeReport(reportPath, report) {
+            output.warn("cache report was not saved");
+        }
+        printReport(report);
         output.plain("Built " + outputPath);
         return 0;
     }
-    if decision.kind == "one-function" {
-        output.plain(incremental.explanation(decision));
-    }
+    printReport(report);
     var result = toolchain.build(tc, resolved.entry, outputPath);
     printResult(result);
     if result.code == 0 {
-        if !incremental.recordSuccess(resolved.root, resolved.entry, outputPath, recordPath, flags, tc.std) {
+        if !incremental.recordSuccess(resolved.root, resolved.entry, outputPath, recordPath, flags, tc.std, tc.rey) {
             output.warn("incremental record was not saved; the next build will not treat this output as cached");
+        }
+        if !incremental.writeReport(reportPath, report) {
+            output.warn("cache report was not saved");
         }
         output.plain("Built " + outputPath);
     }
